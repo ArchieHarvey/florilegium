@@ -13,7 +13,7 @@ Open `index.html` in a browser, or visit the GitHub Pages site.
 - Click or tap the flower to pause or play
 - Use the Rose / Tulip switch at the bottom to change the flower
 - Press H to hide the switch
-- Add `#tulip` to the link to open straight on the tulip
+- The page opens on the tulip; add `#rose` to the link to open on the rose
 
 ## Credits
 

@@ -1,6 +1,6 @@
 # Florilegium
 
-A rose, or a tulip, made of the words "For my homegirl" in 82 languages. It blooms, the camera flies in among the petals to find the English and Bengali lines, then pulls back.
+A rose, or a tulip, made of the words "For my homegirl" in 82 languages. It blooms, the camera flies in among the petals to find the English and Bengali lines, then pulls back and keeps turning slowly. It fills the whole screen on phones and computers.
 
 Plain HTML and WebGL 2 in a single file. No libraries or build step.
 

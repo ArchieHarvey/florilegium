@@ -145,6 +145,8 @@ const LANG_N = languages.length,
 // Parametric flower. Distances are in stem lengths / 4, y is up.
 const ROSE = `
 uniform float t;
+// view.xy fits the 9:16 film into the screen's shape; view.z is the pixel scale.
+uniform vec3 view;
 #define PI 3.14159265
 #define S(a,b,x) smoothstep(a,b,x)
 
@@ -153,7 +155,9 @@ float openRose(){return S(2.,12.,t);}
 float rise(){return S(9.,16.,t);}
 float leave(){return S(23.6,27.45,t);}
 float flight(){return S(10.6,19.,t)*(1.-leave());}
-float turn(){return -.75+.142*min(t,12.)+.70*rise()+.08*S(16.,23.,t)+1.01*leave()+.06*S(21.,24.,t)+.15*S(26.4,29.,t);}
+// After the pullback the flower keeps turning, easing up to a slow steady spin.
+float spin(){float x=max(t-27.,0.);return .12*x*x/(x+2.);}
+float turn(){return spin()-.75+.142*min(t,12.)+.70*rise()+.08*S(16.,23.,t)+1.01*leave()+.06*S(21.,24.,t)+.15*S(26.4,29.,t);}
 float tilt(){return .07+1.08*S(3.,14.,t)+.35*rise()-.88*leave();}
 vec3 stem(float k){
  return vec3(-.21*sin(k*5.7)+k*.14,-4.25*k,.14*sin(k*6.));
@@ -206,7 +210,7 @@ vec3 project(vec3 p){
  float width=5.09+.63*sin(PI*openRose())+1.05*openRose();
  width*=exp(-1.97*flight()-.48*S(18.,23.65,t)*(1.-leave()));
  float d=10.-p.z;
- return vec3(p.xy*vec2(1.,.5625)*20./(width*d),-p.z*.09);
+ return vec3(p.xy*vec2(1.,.5625)*view.xy*20./(width*d),-p.z*.09);
 }
 `;
 
@@ -349,8 +353,8 @@ let shared = null;
 function sharedGL(atlas) {
   if (shared) return shared;
   const layer = document.createElement("canvas");
-  layer.width = 1080;
-  layer.height = 1920;
+  layer.width = canvas.width;
+  layer.height = canvas.height;
   const gl = layer.getContext("webgl2", {
     alpha: true,
     premultipliedAlpha: true,
@@ -422,7 +426,7 @@ function garden(atlas, random, surface = ROSE, P = 21) {
     density*=1.-.68*loose;
     radiance*=level*mix(density*(.5+phase*.73+shimmer),.62+shimmer,hot);
     power=hot;
-    gl_PointSize=scale*(2.16+1.46*phase+1.8*shimmer+hot*(4.+22.*shimmer));
+    gl_PointSize=view.z*scale*(2.16+1.46*phase+1.8*shimmer+hot*(4.+22.*shimmer));
     gl_Position=vec4(q.xy,q.z-.001-.13*loose,1.);
   }`;
   const pFrag = `#version 300 es
@@ -469,11 +473,14 @@ function garden(atlas, random, surface = ROSE, P = 21) {
       );
     }
     const time = gl.getUniformLocation(prog, "t");
+    const viewAt = gl.getUniformLocation(prog, "view");
     const debug = gl.getUniformLocation(prog, "debugMode");
     return (t, mode = 0) => {
       gl.useProgram(prog);
       gl.bindVertexArray(vao);
       gl.uniform1f(time, t);
+      gl.uniform3f(viewAt, W / CW, H / CH, SC);
+      gl.viewport(0, 0, layer.width, layer.height);
       gl.uniform1i(debug, mode);
       if (indices) {
         gl.disable(gl.BLEND);
@@ -522,8 +529,8 @@ function garden(atlas, random, surface = ROSE, P = 21) {
     stars = pass(marks, null);
   window.visibility = (t) => {
     base(t, 2);
-    const bytes = new Uint8Array(1080 * 1920 * 4);
-    gl.readPixels(0, 0, 1080, 1920, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    const bytes = new Uint8Array(layer.width * layer.height * 4);
+    gl.readPixels(0, 0, layer.width, layer.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
     return bytes;
   };
   return (t, mode = 0) => {
@@ -592,34 +599,22 @@ function lettering() {
 }
 const halo = layer(540, 960),
   small = layer(180, 320);
-const edge = layer();
 function glow(img) {
-  if (OX > 0 || OY > 0) {
-    edge.globalCompositeOperation = "copy";
-    edge.drawImage(img, 0, 0);
-    edge.globalCompositeOperation = "destination-in";
-    const g = OX > 0 ? edge.createLinearGradient(0, 0, W, 0) : edge.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, "#0000");
-    g.addColorStop(0.14, "#000");
-    g.addColorStop(0.86, "#000");
-    g.addColorStop(1, "#0000");
-    edge.fillStyle = g;
-    edge.fillRect(0, 0, W, H);
-    img = edge.canvas;
-  }
+  // The flower layer covers the whole screen; draw it and its two glows over it.
+  const hw = halo.canvas.width, hh = halo.canvas.height, sw = small.canvas.width, sh = small.canvas.height;
   c.save();
-  c.drawImage(img, 0, 0);
-  halo.clearRect(0, 0, 540, 960);
-  halo.drawImage(img, 0, 0, 540, 960);
-  small.clearRect(0, 0, 180, 320);
-  small.drawImage(halo.canvas, 0, 0, 180, 320);
+  c.drawImage(img, -OX, -OY, CW, CH);
+  halo.clearRect(0, 0, hw, hh);
+  halo.drawImage(img, 0, 0, hw, hh);
+  small.clearRect(0, 0, sw, sh);
+  small.drawImage(halo.canvas, 0, 0, sw, sh);
   c.globalCompositeOperation = "lighter";
   c.filter = `blur(${5 * SC}px)`;
   c.globalAlpha = 0.48;
-  c.drawImage(halo.canvas, 0, 0, W, H);
+  c.drawImage(halo.canvas, -OX, -OY, CW, CH);
   c.filter = `blur(${30 * SC}px)`;
   c.globalAlpha = 0.44;
-  c.drawImage(small.canvas, 0, 0, W, H);
+  c.drawImage(small.canvas, -OX, -OY, CW, CH);
   c.restore();
 }
 async function init() {
@@ -724,6 +719,14 @@ function fit() {
   SC = scaleFor();
   canvas.width = Math.round(CW * SC);
   canvas.height = Math.round(CH * SC);
+  halo.canvas.width = Math.round(canvas.width / 2);
+  halo.canvas.height = Math.round(canvas.height / 2);
+  small.canvas.width = Math.round(canvas.width / 6);
+  small.canvas.height = Math.round(canvas.height / 6);
+  if (shared) {
+    shared.layer.width = canvas.width;
+    shared.layer.height = canvas.height;
+  }
   night();
 }
 fit();
@@ -759,18 +762,19 @@ function gleam(g, x, y, r, rot = 0) {
   g.restore();
 }
 function air(t) {
+  const tf = Math.min(t, L);
   let d = S(13, 21, t),
     shift = sin(t * 0.28) * 40;
-  c.drawImage(sky.canvas, -OX - 55 + shift, -OY - 82 - t * 2, CW + 110, CH + 230);
+  c.drawImage(sky.canvas, -OX - 55 + shift, -OY - 82 - tf * 2, CW + 110, CH + 230);
   c.save();
   c.globalCompositeOperation = "lighter";
   const tx = Math.ceil(OX / 1320), ty = Math.ceil(OY / 2200);
   for (let gx = -tx; gx <= tx; gx++)
   for (let gy = -ty; gy <= ty; gy++)
   for (let [x0, y0, v, a, i] of stars) {
-    let k = 1 + v * (0.035 * t + 0.82 * d),
+    let k = 1 + v * (0.035 * tf + 0.82 * d),
       x = 540 + (x0 + gx * 1320) * k + 48 * sin(t * 0.21 + a),
-      y = 960 + (y0 + gy * 2200) * k - v * t * 10;
+      y = 960 + (y0 + gy * 2200) * k - v * tf * 10;
     if (x < -OX || x > W + OX || y < -OY || y > H + OY) continue;
     let flick = pow(0.5 + 0.5 * sin(a * 7 + t * (1 + v)), 4);
     c.fillStyle = [
@@ -896,7 +900,8 @@ const motion = matchMedia("(prefers-reduced-motion: reduce)");
 let playing = !motion.matches;
 let elapsed = 0, previous = null, request = 0;
 function tick(now) {
-  if (previous !== null) elapsed = (elapsed + (now - previous) / 1000) % L;
+  // No restart: after the film ends the flower keeps rotating.
+  if (previous !== null) elapsed += (now - previous) / 1000;
   previous = now;
   frame(elapsed);
   request = requestAnimationFrame(tick);

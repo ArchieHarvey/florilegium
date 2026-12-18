@@ -554,7 +554,8 @@ const W = 1080,
   };
 let [CW, CH] = frameSize(), OX = (CW - W) / 2, OY = (CH - H) / 2, SC = 1;
 // Render at the screen's real resolution (never above the film's own).
-const scaleFor = () => Math.min(1, Math.max(0.5, (innerHeight * (devicePixelRatio || 1) * 1.1) / CH));
+// Wide screens are also capped near a phone's pixel count (about 1.7 million), so a PC stays smooth.
+const scaleFor = () => Math.min(1, (innerHeight * (devicePixelRatio || 1) * 1.1) / CH, Math.sqrt(1.7e6 / (CW * CH)));
   L = 28,
   canvas = document.querySelector("canvas"),
   c = canvas.getContext("2d", { alpha: false });
@@ -605,15 +606,18 @@ function glow(img) {
   const hw = halo.canvas.width, hh = halo.canvas.height, sw = small.canvas.width, sh = small.canvas.height;
   c.save();
   c.drawImage(img, -OX, -OY, CW, CH);
+  // Blur on the small buffers, then stretch them: the same soft glow for far less work.
   halo.clearRect(0, 0, hw, hh);
+  halo.filter = `blur(${2.5 * SC}px)`;
   halo.drawImage(img, 0, 0, hw, hh);
+  halo.filter = "none";
   small.clearRect(0, 0, sw, sh);
-  small.drawImage(halo.canvas, 0, 0, sw, sh);
+  small.filter = `blur(${5 * SC}px)`;
+  small.drawImage(img, 0, 0, sw, sh);
+  small.filter = "none";
   c.globalCompositeOperation = "lighter";
-  c.filter = `blur(${5 * SC}px)`;
   c.globalAlpha = 0.48;
   c.drawImage(halo.canvas, -OX, -OY, CW, CH);
-  c.filter = `blur(${30 * SC}px)`;
   c.globalAlpha = 0.44;
   c.drawImage(small.canvas, -OX, -OY, CW, CH);
   c.restore();
@@ -762,6 +766,17 @@ function gleam(g, x, y, r, rot = 0) {
   g.fill();
   g.restore();
 }
+// The bright four-point stars: one glowing sprite per colour, drawn once and stamped,
+// instead of a live shadow blur on every star every frame.
+const STAR_COLORS = ["#fff3ea", "#ffd9c7", "#ff9da2", "#aca1ff", "#ffe4ab", "#a8eeff"];
+const sprites = STAR_COLORS.map((col) => {
+  const g = layer(96, 96);
+  g.fillStyle = col;
+  g.shadowColor = col;
+  g.shadowBlur = 13;
+  gleam(g, 48, 48, 16);
+  return g.canvas;
+});
 function air(t) {
   const tf = Math.min(t, L);
   let d = S(13, 21, t),
@@ -778,24 +793,20 @@ function air(t) {
       y = 960 + (y0 + gy * 2200) * k - v * tf * 10;
     if (x < -OX || x > W + OX || y < -OY || y > H + OY) continue;
     let flick = pow(0.5 + 0.5 * sin(a * 7 + t * (1 + v)), 4);
-    c.fillStyle = [
-      "#fff3ea",
-      "#ffd9c7",
-      "#ff9da2",
-      "#aca1ff",
-      "#ffe4ab",
-      "#a8eeff",
-    ][i];
+    c.fillStyle = STAR_COLORS[i];
     c.globalAlpha = (0.15 + 0.85 * flick) * (0.18 + 0.75 * v);
     if (v > 0.937) {
-      c.shadowColor = c.fillStyle;
-      c.shadowBlur = 13 * SC;
-      gleam(c, x, y, (3 + flick * 14) * k * 0.83, 0.22 * sin(a + t * 0.51));
-      c.shadowBlur = 0;
+      const r = (3 + flick * 14) * k * 0.83, q = r / 16;
+      c.save();
+      c.translate(x, y);
+      c.rotate(0.22 * sin(a + t * 0.51));
+      c.scale(q, q);
+      c.drawImage(sprites[i], -48, -48);
+      c.restore();
     } else {
-      c.beginPath();
-      c.arc(x, y, 0.62 + v * v * 2, 0, PI * 2);
-      c.fill();
+      // Tiny dust stars: a square reads the same as a circle at this size and is far cheaper.
+      const r = 0.62 + v * v * 2;
+      c.fillRect(x - r, y - r, 2 * r, 2 * r);
     }
   }
   c.restore();
